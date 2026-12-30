@@ -46,7 +46,7 @@ jobs:
           PAT_1: ${{ secrets.PROFILE_STATS_TOKEN || github.token }}
           GITHUB_USERNAME: ${{ github.repository_owner }}
         run: |
-          npm --prefix .tmp/grs ci --omit=dev
+          npm --prefix .tmp/grs ci --omit=dev --ignore-scripts
           node .github/scripts/generate-grs.mjs .tmp/grs assets
 
       - name: Checkout github-profile-trophy
