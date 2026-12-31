@@ -15,6 +15,14 @@ if (!process.env.PAT_1) {
   process.exit(1);
 }
 
+function extractSvgError(svg) {
+  const matches = [...svg.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/gi)];
+  const lines = matches
+    .map((m) => m[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  return lines.length ? lines.join(" | ") : svg.slice(0, 1000);
+}
+
 async function renderCard(modulePath, query, outputPath) {
   const handlerUrl = pathToFileURL(path.resolve(grsDir, modulePath)).href;
   const { default: handler } = await import(handlerUrl);
@@ -33,7 +41,9 @@ async function renderCard(modulePath, query, outputPath) {
 
   const trimmed = body.trim();
   if (!trimmed.startsWith("<svg") || trimmed.includes("Something went wrong!")) {
-    throw new Error(`Failed to render valid SVG for ${outputPath}:\n${trimmed.slice(0, 500)}`);
+    throw new Error(
+      `Failed to render valid SVG for ${outputPath}: ${extractSvgError(trimmed)}`,
+    );
   }
 
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
@@ -41,24 +51,56 @@ async function renderCard(modulePath, query, outputPath) {
   console.log(`Wrote ${outputPath}`);
 }
 
-await renderCard(
-  "api/index.js",
-  {
-    username,
-    theme: "dark",
-    hide_border: "false",
-    include_all_commits: "true",
-  },
-  path.join(outDir, "stats.svg"),
-);
+const errors = [];
 
-await renderCard(
-  "api/top-langs.js",
-  {
-    username,
-    theme: "dark",
-    hide_border: "false",
-    layout: "compact",
-  },
-  path.join(outDir, "top-langs.svg"),
-);
+try {
+  await renderCard(
+    "api/index.js",
+    {
+      username,
+      theme: "dark",
+      hide_border: "false",
+      include_all_commits: "true",
+    },
+    path.join(outDir, "stats.svg"),
+  );
+} catch (err) {
+  console.warn(
+    `stats.svg with include_all_commits=true failed (${err.message}); retrying with include_all_commits=false`,
+  );
+  try {
+    await renderCard(
+      "api/index.js",
+      {
+        username,
+        theme: "dark",
+        hide_border: "false",
+        include_all_commits: "false",
+      },
+      path.join(outDir, "stats.svg"),
+    );
+  } catch (fallbackErr) {
+    console.error(fallbackErr.message);
+    errors.push(fallbackErr);
+  }
+}
+
+try {
+  await renderCard(
+    "api/top-langs.js",
+    {
+      username,
+      theme: "dark",
+      hide_border: "false",
+      layout: "compact",
+    },
+    path.join(outDir, "top-langs.svg"),
+  );
+} catch (err) {
+  console.error(err.message);
+  errors.push(err);
+}
+
+if (errors.length > 0) {
+  process.exit(1);
+}

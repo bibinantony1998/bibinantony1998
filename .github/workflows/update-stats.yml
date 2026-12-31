@@ -41,13 +41,16 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Install github-readme-stats dependencies
+        run: npm --prefix .tmp/grs ci --omit=dev --ignore-scripts
+
       - name: Generate GitHub Stats and Top Languages SVGs
+        id: grs
+        continue-on-error: true
         env:
           PAT_1: ${{ secrets.PROFILE_STATS_TOKEN || github.token }}
           GITHUB_USERNAME: ${{ github.repository_owner }}
-        run: |
-          npm --prefix .tmp/grs ci --omit=dev --ignore-scripts
-          node .github/scripts/generate-grs.mjs .tmp/grs assets
+        run: node .github/scripts/generate-grs.mjs .tmp/grs assets
 
       - name: Checkout github-profile-trophy
         uses: actions/checkout@v4
@@ -62,6 +65,8 @@ jobs:
           deno-version: v1.x
 
       - name: Generate GitHub Trophies SVG
+        id: trophy
+        continue-on-error: true
         env:
           GITHUB_TOKEN1: ${{ secrets.PROFILE_STATS_TOKEN || github.token }}
         run: |
@@ -73,6 +78,8 @@ jobs:
             "radical"
 
       - name: Generate Top Contributed Repo SVG
+        id: contributor
+        continue-on-error: true
         uses: HwangTaehyun/github-repository-contribution-stats/action@95a90818c685ac6487d10750fbfc42bcdc5ef14f
         env:
           GITHUB_PERSONAL_ACCESS_TOKEN: ${{ secrets.PROFILE_STATS_TOKEN || github.token }}
@@ -89,13 +96,28 @@ jobs:
         run: rm -rf .tmp
 
       - name: Commit and push updated SVGs
+        if: "!cancelled()"
         run: |
+          if [ ! -d assets ] || [ -z "$(find assets -maxdepth 1 -name '*.svg' -print -quit)" ]; then
+            echo "No SVG files were generated."
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/stats.svg assets/top-langs.svg assets/trophy.svg assets/contributor-stats.svg
+          git add assets/*.svg
           if git diff --cached --quiet; then
             echo "No SVG changes to commit."
             exit 0
           fi
           git commit -m "chore: update profile stats SVGs"
           git push
+
+      - name: Check generator results
+        if: "!cancelled()"
+        run: |
+          echo "grs=${{ steps.grs.outcome }}"
+          echo "trophy=${{ steps.trophy.outcome }}"
+          echo "contributor=${{ steps.contributor.outcome }}"
+          test "${{ steps.grs.outcome }}" = "success" \
+            && test "${{ steps.trophy.outcome }}" = "success" \
+            && test "${{ steps.contributor.outcome }}" = "success"
